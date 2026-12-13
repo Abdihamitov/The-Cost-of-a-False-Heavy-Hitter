@@ -1,0 +1,14 @@
+benchmark/data/*.parquet
+benchmark/data/*.pcap
+benchmark/data/*.pcap.gz
+benchmark/data/mawi_counts.txt
+benchmark/data/mawi.csv
+benchmark/data/cic.csv
+benchmark/data/cic_friday_all.csv
+benchmark/data/cic_friday_benign.csv
+benchmark/results/*.csv
+benchmark/bench
+benchmark/deflate
+benchmark/throughput
+sketch-robust-bench/bench
+submission/artifact/bench

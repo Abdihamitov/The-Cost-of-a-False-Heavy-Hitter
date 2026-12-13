@@ -1,0 +1,304 @@
+@page {
+  size: A4;
+  margin: 2.15cm 2.25cm 2.25cm 2.25cm;
+  @top-center {
+    content: "The Cost of a False Heavy Hitter";
+    font-family: "Liberation Sans", sans-serif;
+    font-size: 7pt;
+    color: #777;
+  }
+  @bottom-center {
+    content: counter(page);
+    font-family: "Liberation Sans", sans-serif;
+    font-size: 8pt;
+    color: #555;
+  }
+}
+
+@page :first {
+  @top-center {
+    content: none;
+  }
+}
+
+html {
+  font-size: 10.5pt;
+}
+
+body {
+  font-family: "Liberation Serif", serif;
+  font-size: 10.5pt;
+  line-height: 1.34;
+  color: #111;
+  text-align: justify;
+  hyphens: auto;
+  margin: 0;
+}
+
+h1 {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 19pt;
+  line-height: 1.16;
+  font-weight: 700;
+  text-align: left;
+  margin: 0 0 0.18cm 0;
+  letter-spacing: -0.2pt;
+}
+
+.subtitle {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 11.5pt;
+  line-height: 1.3;
+  color: #333;
+  margin: 0 0 0.55cm 0;
+}
+
+.authors {
+  width: 100%;
+  hyphens: manual;
+  border-collapse: collapse;
+  margin: 0.35cm 0 0.15cm 0;
+  font-size: 9.5pt;
+  line-height: 1.35;
+}
+
+.authors td {
+  width: 50%;
+  vertical-align: top;
+  padding: 0 0.4cm 0 0;
+  text-align: left;
+}
+
+.author-name {
+  font-family: "Liberation Sans", sans-serif;
+  font-weight: 700;
+  font-size: 10pt;
+}
+
+.affiliation {
+  color: #333;
+  hyphens: manual;
+}
+
+.email {
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 8pt;
+  color: #333;
+}
+
+.rule {
+  border: 0;
+  border-top: 1px solid #bbb;
+  margin: 0.45cm 0 0.35cm 0;
+}
+
+.date {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 8.5pt;
+  color: #555;
+  margin-bottom: 0.12cm;
+}
+
+.repo {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 8.5pt;
+  color: #333;
+  margin-bottom: 0.5cm;
+}
+
+a {
+  color: #1a3d6d;
+  text-decoration: none;
+}
+
+.abstract {
+  background: #f4f5f7;
+  border-left: 3px solid #333;
+  padding: 0.35cm 0.45cm 0.35cm 0.5cm;
+  margin: 0.35cm 0 0.3cm 0;
+  font-size: 9.4pt;
+  line-height: 1.32;
+}
+
+.abstract b {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 8.5pt;
+  letter-spacing: 0.4pt;
+  text-transform: uppercase;
+}
+
+.keywords {
+  font-size: 9pt;
+  color: #333;
+  margin: 0.15cm 0 0.55cm 0;
+}
+
+h2 {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 12.5pt;
+  font-weight: 700;
+  margin: 0.52cm 0 0.16cm 0;
+  padding-bottom: 0.06cm;
+  border-bottom: 1px solid #ddd;
+  text-align: left;
+  page-break-after: avoid;
+}
+
+h3 {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 10.3pt;
+  font-weight: 700;
+  margin: 0.32cm 0 0.08cm 0;
+  text-align: left;
+  page-break-after: avoid;
+}
+
+p {
+  margin: 0 0 0.13cm 0;
+  orphans: 3;
+  widows: 3;
+}
+
+ul,
+ol {
+  margin: 0.08cm 0 0.18cm 0;
+  padding-left: 0.55cm;
+}
+
+li {
+  margin-bottom: 0.05cm;
+}
+
+figure {
+  margin: 0.35cm 0 0.4cm 0;
+  page-break-inside: avoid;
+  text-align: center;
+}
+
+figure img {
+  width: 90%;
+  max-width: 100%;
+}
+
+figcaption {
+  font-size: 8.4pt;
+  line-height: 1.28;
+  color: #222;
+  text-align: left;
+  margin-top: 0.08cm;
+}
+
+figcaption b {
+  font-family: "Liberation Sans", sans-serif;
+  font-size: 8.2pt;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 8.4pt;
+  line-height: 1.24;
+  margin: 0.25cm 0 0.35cm 0;
+  page-break-inside: avoid;
+}
+
+thead {
+  border-top: 1.2px solid #222;
+  border-bottom: 0.7px solid #222;
+}
+
+tbody tr:last-child {
+  border-bottom: 1.2px solid #222;
+}
+
+th {
+  font-family: "Liberation Sans", sans-serif;
+  font-weight: 700;
+  text-align: left;
+  padding: 0.09cm 0.12cm;
+  vertical-align: bottom;
+}
+
+td {
+  padding: 0.07cm 0.12cm;
+  vertical-align: top;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.caption {
+  font-size: 8.4pt;
+  color: #222;
+  margin: 0.05cm 0 0.3cm 0;
+}
+
+.note {
+  font-size: 8pt;
+  color: #444;
+}
+
+.box {
+  background: #f7f7f7;
+  border: 1px solid #ddd;
+  padding: 0.28cm 0.4cm;
+  margin: 0.35cm 0 0.4cm 0;
+  font-size: 9.2pt;
+  line-height: 1.3;
+  page-break-inside: avoid;
+}
+
+.box b {
+  font-family: "Liberation Sans", sans-serif;
+}
+
+.finding {
+  border-left: 3px solid #333;
+  padding-left: 0.4cm;
+  margin: 0.3cm 0;
+  font-size: 9.6pt;
+}
+
+code,
+pre {
+  font-family: "DejaVu Sans Mono", monospace;
+  font-size: 7.8pt;
+}
+
+pre {
+  background: #f6f6f6;
+  border: 1px solid #e0e0e0;
+  padding: 0.25cm 0.35cm;
+  line-height: 1.22;
+  overflow: hidden;
+  white-space: pre-wrap;
+  page-break-inside: avoid;
+}
+
+.refs {
+  font-size: 8.2pt;
+  line-height: 1.25;
+  padding-left: 0;
+  margin: 0.15cm 0 0 0;
+  list-style: none;
+}
+
+.refs li {
+  padding-left: 1.05cm;
+  text-indent: -1.05cm;
+  margin-bottom: 0.08cm;
+}
+
+.small {
+  font-size: 9pt;
+}
+
+.center {
+  text-align: center;
+}
+
+.pagebreak {
+  page-break-before: always;
+}

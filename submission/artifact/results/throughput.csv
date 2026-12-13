@@ -1,0 +1,6 @@
+defense,update_mpps,pipeline_mpps,mem_bytes
+cms,84.2954,24.2101,1048576.0
+cms_8x,26.216,16.405,4194304.0
+cms_cu,29.0289,15.5108,1048576.0
+count_sketch,9.95742,7.82128,1310720.0
+heavykeeper,14.024,11.7736,2097152.0

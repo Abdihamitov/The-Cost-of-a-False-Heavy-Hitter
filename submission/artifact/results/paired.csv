@@ -1,0 +1,7 @@
+attack,a,b,rho,metric,diff,lo,hi,p_boot
+A2_stealth,cms,cms_verify,0.05,evict,0.1,0.1,0.1,0.0
+A2_stealth,cms,cms_cu,0.05,evict,0.1,0.1,0.1,0.0
+A2_stealth,cms,cms_keyed,0.05,evict,0.1,0.1,0.1,0.0
+A2_stealth,cms,cms_8x,0.05,evict,0.060000000000000005,0.060000000000000005,0.060000000000000005,0.0
+A1_loud,cms,cms_verify,0.05,evict,0.05499999999999999,0.04999999999999999,0.05875,0.0
+A1_loud,cms,cms_keyed,0.05,fsr,1.0,1.0,1.0,0.0

@@ -1,0 +1,31 @@
+experiment: main
+stream:
+  packets_per_window: 2000000
+  universe: 1000000
+  distribution: zipf
+  alpha: 1.0
+sketch:
+  width: 65536
+  depth: 4
+  counter_bits: 32
+detection:
+  threshold: 2000
+  phi: 0.001
+  top_k: 50
+attack:
+  budgets: [0.0, 0.0025, 0.005, 0.01, 0.015, 0.02, 0.03, 0.05, 0.10]
+  victims: 5
+  victim_keys: [900001, 900002, 900003, 139, 140]
+  alias_cell: 2000
+  public_seed: 123456789
+seeds: 0..15
+defenses:
+  - cms
+  - cms_cu
+  - count_sketch
+  - heavykeeper
+  - cms_keyed
+  - cms_verify
+  - cms_cu_verify
+  - cms_8x
+  - exact

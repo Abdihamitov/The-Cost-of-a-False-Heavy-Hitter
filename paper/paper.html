@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Cost of a False Heavy Hitter</title>
+<meta name="author" content="Abdikhamitov Adel, Rustamova Dinara Kosheevna">
+<meta name="description" content="A reproducible benchmark of targeted framing attacks on sketch-based DDoS detection.">
+<meta name="keywords" content="DDoS detection, Count-Min sketch, CountSketch, HeavyKeeper, source-address spoofing, benchmark">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<h1>The Cost of a False Heavy Hitter:<br>Targeted Framing Attacks on Sketch-Based DDoS Detection</h1>
+<div class="subtitle">A reproducible benchmark of attack budgets, detection quality, and defense costs</div>
+
+<table class="authors">
+<tr>
+<td>
+<div class="author-name">Abdikhamitov Adel</div>
+<div class="affiliation">Professional Lyceum of Information Technologies No. 99<br>under the President of the Kyrgyz Republic</div>
+<div class="email">abdihamitov2008adel@gmail.com</div>
+</td>
+<td>
+<div class="author-name">Rustamova Dinara Kosheevna</div>
+<div class="affiliation">Kyrgyz National University named after J. Balasagyn<br>Candidate of Physical and Mathematical Sciences, Associate Professor</div>
+<div class="email">drustamova80@gmail.com</div>
+</td>
+</tr>
+</table>
+
+<hr class="rule">
+<div class="date">December 2026</div>
+<div class="repo">Code and data: <a href="https://github.com/Abdihamitov/research">https://github.com/Abdihamitov/research</a></div>
+
+<div class="abstract">
+<b>Abstract.</b>
+Sketch-based heavy-hitter detection is a standard building block of DDoS telemetry. Its guarantees assume that the stream is oblivious to the sketch. In DDoS, the attacker chooses source addresses and therefore the keys that index the sketch. We separate this injection axis from the adaptive-query axis studied in recent work and measure what an attacker can do with packets alone. Across synthetic Zipf, MAWI, and CIC-IDS2017 traces, targeted framing is cheap: at a 0.1% threshold, one victim costs at most 0.4% of the window, and a 1% budget frames 15-30% of the selected victims. Uniform spray at 20% adds no framed victim. Keyed hashing with per-window reseeding removes the targeted attack at negligible cost, while doubling the sketch width does nothing. Verification restores precision but adds a candidate table that the attack can inflate. CountSketch and HeavyKeeper open an underestimation channel that Count-Min lacks. We give a monotonicity lemma, a packet-cost model, and a benchmark of 8,640 runs. The practical order is keyed hashing, verification, and ingress filtering, with measured prices in packets, bytes, and Mpps.
+</div>
+
+<div class="keywords"><b>Keywords:</b> DDoS detection; Count-Min sketch; CountSketch; HeavyKeeper; adversarial streaming; source-address spoofing; reproducible benchmark.</div>
+
+<h2>1 Introduction</h2>
+
+<p>Sketch-based heavy-hitter detection is one of the few tools that fits in a line card and still sees a 100 Gb/s link. Count-Min sketches, CountSketch, and HeavyKeeper are deployed in switches, software routers, and DDoS scrubbing centers to answer a simple question: which source addresses are sending more than their share of traffic? The textbook guarantees are strong. With <i>d</i> rows and <i>w</i> columns, a Count-Min sketch overestimates any frequency by at most <i>&epsilon;N</i> with probability <i>1-&delta;</i>, and it never underestimates [1]. That last property is why operators trust it.</p>
+
+<p>The guarantees assume an oblivious stream. A DDoS attacker is not oblivious. It chooses the source addresses in its packets, and source addresses are the keys that index the sketch. If the attacker knows the hash family, it can pick keys that land in the same counters as a victim. The victim is an innocent address that the operator might block, rate-limit, or escalate. The attack does not require a query interface, a botnet of millions, or a compromised router. It requires packets with chosen source addresses, which is exactly what a DDoS botnet already sends.</p>
+
+<p>Recent work has studied a different attacker: one that can query the sketch and adapt its updates. Markelon, Filic, and Shrimpton show that Count-Min and HeavyKeeper can be attacked by adaptive queries [7]. Ristache and Onak sharpen the conditions under which Count-Min is safe [8]. That line of work is important, but it does not cover the packet-level attacker who only injects traffic. The two axes are often conflated. We separate them.</p>
+
+<p>Our question is narrow: with a fixed packet budget, what can an injection attacker do to the heavy-hitter report, and what does each defense cost? We build a benchmark that varies the attack, the sketch, the memory, and the traffic trace. We prove a small monotonicity lemma that predicts which sketches can be framed and which can be deflated. Then we measure the predictions. The result is a cost curve, not a single exploit: packets on one axis, detection quality on the other, and memory or throughput as the price of defense.</p>
+
+<div class="box">
+<b>Findings at a glance.</b>
+<ul>
+<li>Targeted framing is cheap and scales with <i>dT</i>, not with the width <i>w</i>. At <i>&phi;</i> = 0.1%, one victim costs at most 0.4% of the window, and 20 victims cost at most 8% before collision-search overhead.</li>
+<li>Uniform spray is not a framing attack at realistic widths. At 20% budget, a 16-bit-wide Count-Min sketch sees a per-cell load of about three packets, two orders of magnitude below the threshold.</li>
+<li>Keyed hashing with a per-window reseed drops the framing success rate to the baseline at almost no cost. Doubling <i>w</i> does not change the targeted attack at all.</li>
+<li>CountSketch and HeavyKeeper open a deflation channel that Count-Min does not have. CountSketch's cost is a small multiple of the victim's true count; HeavyKeeper's is exponential in it.</li>
+</ul>
+</div>
+
+<p>The paper makes four contributions. First, we formalize the injection axis and separate it from the adaptive-query axis. Second, we prove a monotonicity lemma that explains why Count-Min and CM-CU can be framed but not deflated, while CountSketch and HeavyKeeper can be both. Third, we give a packet-cost model for targeted framing, spray, top-k eviction, and deflation, and we check the model against measurements on three traces. Fourth, we release a reproducible benchmark with fixed seeds, a CSV grid, and an analysis pipeline that produces every number and figure in this paper.</p>
+
+<p>We do not claim a new sketch or a new attack on the adaptive model. The contribution is measurement and organization: a threat model that matches how DDoS traffic is generated, a taxonomy of what each sketch family permits, and a price list for the defenses that operators actually deploy. Some of our results are negative. Conservative update, which is often described as a cheap accuracy improvement, does not raise the packet cost of loud framing in our experiments. Doubling the width of a Count-Min sketch, which is the usual response to collision noise, does not stop a targeted attacker. We report these results because they matter for deployment.</p>
+
+<h2>2 Background and Threat Model</h2>
+
+<h3>2.1 Sketches and their guarantees</h3>
+
+<p>A Count-Min sketch (CMS) is a matrix of <i>d</i> rows and <i>w</i> counters with <i>d</i> pairwise independent hash functions <i>h<sub>i</sub></i> [1]. An update to key <i>x</i> increments <i>C<sub>i</sub></i>[<i>h<sub>i</sub></i>(<i>x</i>)], and the estimate is <i>E</i>(<i>x</i>) = min<sub><i>i</i></sub> <i>C<sub>i</sub></i>[<i>h<sub>i</sub></i>(<i>x</i>)]. With <i>w</i> = &lceil;<i>e</i>/<i>&epsilon;</i>&rceil; and <i>d</i> = &lceil;ln(1/<i>&delta;</i>)&rceil;, the estimate satisfies <i>E</i>(<i>x</i>) &le; <i>f</i>(<i>x</i>) + <i>&epsilon;N</i> with probability at least <i>1-&delta;</i>. The guarantee is one-sided: collisions can only add.</p>
+
+<p>Conservative update (CM-CU) changes the update rule. It finds the minimum counter among the <i>d</i> cells for <i>x</i> and increments only the cells that equal that minimum [3]. The estimate is still the minimum. CM-CU reduces the collateral inflation from small keys, but it does not change the one-sided nature of the estimate: every counter for <i>x</i> is at least <i>f</i>(<i>x</i>), so the minimum is at least <i>f</i>(<i>x</i>).</p>
+
+<p>CountSketch replaces counters with signed counters [2]. Each row has a sign function <i>s<sub>i</sub></i>(<i>x</i>) &isin; {+1, -1}, and an update adds <i>s<sub>i</sub></i>(<i>x</i>) to <i>C<sub>i</sub></i>[<i>h<sub>i</sub></i>(<i>x</i>)]. The estimate is the median over rows of <i>s<sub>i</sub></i>(<i>x</i>) <i>C<sub>i</sub></i>[<i>h<sub>i</sub></i>(<i>x</i>)]. The median is unbiased under random collisions, but it is not monotone: a collision with a key of the opposite sign subtracts from the estimate.</p>
+
+<p>HeavyKeeper stores a fingerprint and a counter in each bucket [6]. On a match, the counter grows. On a mismatch, the stored fingerprint is replaced with probability <i>b</i><sup>-<i>c</i></sup>, where <i>c</i> is the current count, and the counter is decremented otherwise. The estimate for a key is the maximum counter among rows whose fingerprint matches. The decay is what makes HeavyKeeper accurate for top-k elephant flows with small memory. It is also what makes the estimate non-monotone.</p>
+
+<p>We also use the conservative Space-Saving algorithm [4] and the Misra-Gries summary [5] as reference points in the discussion, but the measured sketches are CMS, CM-CU, CountSketch, and HeavyKeeper. These four cover the monotone and non-monotone cases that matter for the attack taxonomy.</p>
+
+<h3>2.2 Two attack axes</h3>
+
+<p>The literature contains two different attacker models, and they are easy to confuse. In the adaptive-query model, the attacker sends updates and queries the sketch, learns the internal randomness or the current state, and chooses the next update based on the answer. Markelon et al. show that this model breaks Count-Min and HeavyKeeper under realistic query budgets [7]. Ristache and Onak give conditions under which Count-Min remains safe [8]. Ben-Eliezer et al. provide a general framework for adversarially robust streaming [9].</p>
+
+<p>In the injection model, the attacker does not query the sketch. It sends packets with chosen keys and observes only the final detector output, if anything. This is the model that matches source-address spoofing in a DDoS flood. The attacker controls the keys because it controls the source fields of its packets. The sketch sees the same stream as in the oblivious case, but the key distribution is chosen adversarially.</p>
+
+<p>The two axes have different defenses. Adaptive attacks are addressed by robust streaming algorithms, differential privacy, and sketch switching [9], [11]. Injection attacks are addressed by keyed hashing, per-window reseeding, and verification. A defense for one axis does not automatically cover the other. Our benchmark fixes the injection axis and varies the sketch and the defense.</p>
+
+<h3>2.3 Threat model</h3>
+
+<p>We assume a white-box attacker that knows the hash family and the current seeds. This is the worst case for the defender and the right case for a security analysis. A gray-box attacker knows the family but not the seeds; a black-box attacker knows neither. Keyed hashing moves a white-box attacker to a gray-box attacker at the start of each window, which is the defense we evaluate.</p>
+
+<p>The attacker has a packet budget <i>&rho;N</i>, where <i>N</i> is the number of updates in the window and <i>&rho;</i> is the fraction of injected packets. We sweep <i>&rho;</i> from 0 to 20%. A botnet can produce more than 20%, but the sweep is enough to show the shape of the cost curve.</p>
+
+<p>The attacker can spoof keys from a space <i>S</i>. We use a 32-bit space for the main experiments and a 16-bit space as a sensitivity check. The victim is outside <i>S</i>. This is the partial-SAV scenario: the victim's address is not spoofable, but the attacker has a pool of addresses that are. If the attacker can spoof the victim's own address, no sketch can distinguish the attack from legitimate traffic from that address. We include this as an impossibility baseline, not as a defense target.</p>
+
+<p>The attacker's goal is one of three. It can frame <i>m</i> innocent keys so that they cross the reporting threshold. It can evict <i>j</i> true heavy hitters from the top-k report. It can deflate a true heavy hitter below the threshold. The first two are inflation attacks; the third requires a non-monotone sketch. The attacker is static: it precomputes its keys before the window and does not adapt within the window. This is the realistic case for a high-rate flood, where per-packet feedback is expensive and slow.</p>
+
+<table>
+<thead>
+<tr><th>Parameter</th><th>Values</th><th>Realism</th></tr>
+</thead>
+<tbody>
+<tr><td>Hash knowledge</td><td>White-box, gray-box, black-box</td><td>White-box is the worst case; keyed hashing moves the attacker to gray-box.</td></tr>
+<tr><td>Budget <i>&rho;</i></td><td>0 to 20% of the window</td><td>A large botnet can exceed 20%; the sweep shows the price.</td></tr>
+<tr><td>Spoofable space <i>S</i></td><td>16-bit and 32-bit</td><td>Partial SAV is common; BCP 38 is unevenly deployed [14].</td></tr>
+<tr><td>Adaptivity</td><td>Static (precomputed)</td><td>Main case. Adaptive queries are the other axis, not evaluated here.</td></tr>
+<tr><td>Goal</td><td>Framing, eviction, deflation</td><td>Operational impact on the detector report.</td></tr>
+<tr><td>Cost</td><td>Packets, hash trials, wall clock</td><td>Precompute is offline and parallel; packets are the online cost.</td></tr>
+</tbody>
+</table>
+<div class="caption"><b>Table 1.</b> Threat model parameters. The attacker is static and white-box, with a packet budget and a spoofable key space. The victim-source case is treated separately as an impossibility baseline.</div>
+
+<h2>3 Analysis</h2>
+
+<h3>3.1 Monotonicity and the attack channels</h3>
+
+<p>We start with a lemma that is almost trivial but organizes the whole taxonomy. Let <i>E</i>(<i>x</i>) be the sketch estimate and <i>f</i>(<i>x</i>) the true frequency in an insertion-only stream.</p>
+
+<div class="finding">
+<b>Lemma 1 (no deflation in CMS and CM-CU).</b> For every key <i>x</i>, <i>E</i>(<i>x</i>) &ge; <i>f</i>(<i>x</i>). The inequality holds after any sequence of positive updates, including updates chosen by an adversary.
+</div>
+
+<p><i>Proof.</i> Every update to <i>x</i> increments every counter <i>C<sub>i</sub></i>[<i>h<sub>i</sub></i>(<i>x</i>)] in CMS, so each such counter is at least <i>f</i>(<i>x</i>). The minimum is therefore at least <i>f</i>(<i>x</i>). In CM-CU, an update to <i>x</i> increments at least one counter at the current minimum, and a simple induction on the number of updates shows that every counter for <i>x</i> stays at least <i>f</i>(<i>x</i>). Updates to other keys can only increase the counters, never decrease them. &#9632;</p>
+
+<p>Two consequences follow. First, a threshold rule <i>E</i>(<i>x</i>) &ge; <i>T</i> has recall 1 for true heavy hitters with <i>f</i>(<i>x</i>) &ge; <i>T</i>, under any injection attack. The attacker can hurt precision and rank, but it cannot hide a true heavy hitter below the threshold by injecting more packets. Second, the only inflation channels are framing, which pushes an innocent key over the threshold, and top-k displacement, which pushes a true heavy hitter out of the reported ranking. CountSketch and HeavyKeeper break the lemma because their estimates can decrease.</p>
+
+<p>This is where the taxonomy becomes useful. A sketch that is monotone can only be attacked by adding packets to the victim's cells. A sketch that is non-monotone can also be attacked by subtracting from them, and the subtraction cost is proportional to the victim's count rather than the threshold. The two channels have different prices and different defenses.</p>
+
+<h3>3.2 The cost of targeted framing</h3>
+
+<p>Consider a victim <i>v</i> with true count <i>f</i>(<i>v</i>) &lt; <i>T</i>. To make <i>E</i>(<i>v</i>) &ge; <i>T</i> in CMS, the attacker must raise every one of the <i>d</i> counters for <i>v</i> to at least <i>T</i>. With one alias key per row that collides with <i>v</i> in that row, the attacker sends <i>T</i> - <i>f</i>(<i>v</i>) packets to each alias. The packet cost is</p>
+
+<p class="center"><i>C</i><sub>loud</sub> = <i>d</i>(<i>T</i> - <i>f</i>(<i>v</i>)) &le; <i>dT</i>.</p>
+
+<p>The alias search costs <i>O</i>(<i>d w</i>) hash trials in expectation: for a given row, a random key collides with the victim's cell with probability 1/<i>w</i>. The attacker can reduce the search by using a smaller spoofable space, but then the number of distinct aliases is limited. In a 16-bit space with <i>w</i> = 2<sup>16</sup>, a row has about one colliding key in expectation, which is enough for loud framing but not for stealth framing.</p>
+
+<p>The stealth variant sends <i>T</i> - <i>f</i>(<i>v</i>) distinct aliases per row, each with one packet. The packet cost is the same, but the precompute cost rises to <i>O</i>(<i>d T w</i>) because the attacker needs <i>T</i> collisions per row. No single alias becomes a heavy hitter, so the attack is harder to see in a per-key view. The tradeoff is precompute time, not packets.</p>
+
+<p>The victim-source variant sends the packets directly to <i>v</i>, so the cost is <i>T</i> - <i>f</i>(<i>v</i>), a factor of <i>d</i> cheaper. This is the impossibility baseline. If the attacker can spoof the victim's address, the sketch has no way to tell the attack packets from legitimate packets from that address. The defense is ingress filtering, not a better sketch [14].</p>
+
+<p>Keyed hashing changes the precompute, not the packet cost. If the sketch reseeds at the window boundary and the attacker precomputed its aliases under the old seed, the aliases no longer collide with the victim. The attack degenerates to a spray of <i>d</i>(<i>T</i> - <i>f</i>(<i>v</i>)) random packets, which we analyze next. The defender pays one reseed per window. The attacker's precompute is wasted.</p>
+
+<h3>3.3 Why spray is weak</h3>
+
+<p>Suppose the attacker spreads <i>&rho;N</i> packets uniformly over the spoofable space, and the hash maps them uniformly over the <i>w</i> cells of a row. The number of packets that hit a particular cell is binomial with mean <i>&lambda;</i> = <i>&rho;N</i>/<i>w</i>. To frame a specific victim, the attacker needs a cell load of at least <i>T</i>. The Chernoff bound gives</p>
+
+<p class="center">Pr[<i>X</i> &ge; <i>T</i>] &le; exp(-<i>T</i> ln(<i>T</i>/<i>&lambda;</i>) + <i>T</i> - <i>&lambda;</i>).</p>
+
+<p>At <i>&rho;</i> = 0.2, <i>N</i> = 10<sup>6</sup>, <i>w</i> = 2<sup>16</sup>, and <i>T</i> = 10<sup>3</sup>, we have <i>&lambda;</i> &asymp; 3.05 and the exponent is about -4,800. The probability is below 10<sup>-2,000</sup>. Even at <i>w</i> = 2<sup>14</sup>, where <i>&lambda;</i> &asymp; 12.2, the exponent is about -3,400. A uniform spray cannot frame a specific victim at a realistic width and threshold.</p>
+
+<p>Spray is not useless in every setting. It can create random false positives when the threshold is close to the collision noise floor, and it can displace weak top-k hitters when <i>k</i> is large. We measure both. The point is that the dominant injection attack is targeted, not uniform, and a defense that only reduces random collisions (more width) does not address it.</p>
+
+<h3>3.4 Top-k is cheaper to attack than a threshold</h3>
+
+<p>A threshold rule asks for <i>T</i> = <i>&phi;N</i> packets on a victim. A top-k rule asks for the <i>k</i>-th largest true count, <i>f</i><sub>(<i>k</i>)</sub>. To evict the weakest reported heavy hitter, the attacker frames a decoy to just above <i>f</i><sub>(<i>k</i>)</sub>. The cost per decoy is <i>d f</i><sub>(<i>k</i>)</sub> packets, and the cost for <i>D</i> decoys is <i>d D f</i><sub>(<i>k</i>)</sub>. The ratio to the threshold cost for the same number of targets is</p>
+
+<p class="center"><i>f</i><sub>(<i>k</i>)</sub> / (<i>&phi;N</i>).</p>
+
+<p>For a Zipf distribution with exponent 1, <i>f</i><sub>(<i>k</i>)</sub> &asymp; <i>N</i>/(<i>k H<sub>U</sub></i>), where <i>H<sub>U</sub></i> is the <i>U</i>-th harmonic number. With <i>k</i> = 1000, <i>H<sub>U</sub></i> &asymp; 14.4, and <i>&phi;</i> = 10<sup>-3</sup>, the ratio is about 0.07. Top-k eviction is roughly an order of magnitude cheaper than threshold framing. The intuition is simple: the threshold is a fixed line, while the top-k boundary is the weakest key that happens to be in the report. In a heavy-tailed distribution, that key can be far below the average.</p>
+
+<p>This result contradicts the common assumption that top-k reporting is safer because it adapts to the traffic mix. It is safer for recall of the strongest keys, but it gives the attacker a cheaper target: the weakest key in the report. The defense is to verify the candidates before reporting them, or to enforce a minimum count in addition to the rank.</p>
+
+<h3>3.5 Deflation in CountSketch and HeavyKeeper</h3>
+
+<p>CountSketch estimates a key by the median of <i>d</i> signed row estimates. To move the median, the attacker must control a majority of the rows. For <i>d</i> = 4, three rows suffice; for <i>d</i> = 3, two rows suffice. A key <i>a</i> that collides with the victim in row <i>i</i> and has the opposite sign contributes -1 to the victim's row estimate. The attacker searches for such keys, which costs about <i>2w</i> trials per alias. The packet cost to deflate a victim with true count <i>f</i>(<i>v</i>) is</p>
+
+<p class="center"><i>C</i><sub>negative</sub> = (&lfloor;<i>d</i>/2&rfloor;+1) <i>f</i>(<i>v</i>).</p>
+
+<p>For <i>d</i> = 4, that is 3<i>f</i>(<i>v</i>), which is less than the 4<i>f</i>(<i>v</i>) cost of framing the same key with CMS. The attack is feasible because the sign of a key is a public function of the hash. The victim does not need to be a top elephant; a borderline heavy hitter is enough.</p>
+
+<p>HeavyKeeper's decay gives a different cost curve. A colliding key with a different fingerprint decrements the bucket with probability <i>b</i><sup>-<i>c</i></sup>, where <i>c</i> is the current count. To reduce a count from <i>c</i> to zero, the expected number of updates is the geometric sum</p>
+
+<p class="center"><i>G</i>(<i>c</i>) = &sum;<sub><i>j</i>=0</sub><sup><i>c</i></sup> <i>b</i><sup><i>j</i></sup> &asymp; <i>b</i><sup><i>c</i>+1</sup>/(<i>b</i>-1).</p>
+
+<p>With <i>b</i> = 1.08, <i>G</i>(50) &asymp; 630, <i>G</i>(100) &asymp; 30,000, and <i>G</i>(200) &asymp; 6.5 &times; 10<sup>7</sup>. Borderline hitters are cheap to deflate; large elephants are protected by an exponential wall. HeavyKeeper is therefore not uniformly more secure than CMS. It trades a deflation channel for a different cost profile, and it also has a framing weakness: because the estimate is the maximum over rows, one alias with the same fingerprint and cell can raise the victim's estimate. The attacker pays 256<i>w</i> hash trials per alias, but only <i>T</i> - <i>f</i>(<i>v</i>) packets.</p>
+
+<h3>3.6 What the analysis predicts</h3>
+
+<p>The model makes four predictions that we test. (i) Loud framing succeeds at a packet cost of about <i>dT</i>, independent of <i>w</i>. (ii) Spray fails at <i>&phi;</i> = 10<sup>-3</sup> and realistic widths. (iii) Keyed hashing reduces the targeted attack to spray, so its framing success rate is the baseline. (iv) Top-k eviction is cheaper than threshold framing, and CountSketch and HeavyKeeper can deflate a victim at a cost proportional to its true count. The experiments below check these predictions on synthetic and real traces.</p>
+
+<h2>4 Benchmark Design</h2>
+
+<h3>4.1 Traces</h3>
+
+<p>We use three traces with different strengths. The synthetic Zipf trace gives exact ground truth and a controlled heavy tail. The MAWI trace gives real backbone traffic with scanners, elephants, and a long tail. The CIC-IDS2017 trace gives a labeled DDoS day with flow-level packet counts. Table 2 summarizes them.</p>
+
+<table>
+<thead>
+<tr><th>Trace</th><th>Type</th><th>Window</th><th>Unique keys</th><th>Weight</th><th>Role</th></tr>
+</thead>
+<tbody>
+<tr><td>Zipf, <i>&alpha;</i> = 1.0</td><td>Synthetic</td><td>10<sup>6</sup> updates</td><td>10<sup>6</sup></td><td>Unit</td><td>Controlled heavy tail and exact ground truth.</td></tr>
+<tr><td>MAWI 2025-06-01 14:00</td><td>Backbone packets</td><td>10<sup>6</sup> packets</td><td>142,621</td><td>Unit</td><td>Real source-IP tail, public trace [13].</td></tr>
+<tr><td>CIC-IDS2017, Friday</td><td>Flow log</td><td>4.74 &times; 10<sup>6</sup> packets</td><td>7,098</td><td>Packet-weighted</td><td>DDoS day with labels, noisy but real [12].</td></tr>
+</tbody>
+</table>
+<div class="caption"><b>Table 2.</b> Traces. The CIC window is the full Friday DDoS day, aggregated by source IP; the other windows are one million updates. We also run a Zipf sensitivity check at <i>&alpha;</i> = 0.8 and 1.2, reported in the text.</div>
+
+<p>The synthetic generator samples from a Zipf distribution with universe <i>U</i> = 10<sup>6</sup> and <i>N</i> = 10<sup>6</sup> updates. The top key receives about 6.9% of the window, the 100th key about 0.07%, and the 1000th key about 0.007%. These order statistics matter for the top-k experiment: the weakest key in a top-1000 report is far below the average.</p>
+
+<p>MAWI is a public 15-minute trace from the WIDE backbone, captured on 1 June 2025 at 14:00. We take the first three million packets, aggregate by source IPv4 address, and draw a one-million-packet window per seed. The trace has 142,621 unique sources. The top source accounts for 18% of the three-million-packet sample, which is typical of a scanner or a misconfigured service. The heavy tail is real, not synthetic.</p>
+
+<p>CIC-IDS2017 is the Friday DDoS day, 7 July 2017. We aggregate 702,713 flows by source IP and use <i>Total Fwd Packets</i> as the weight. The result is 7,098 sources and 4.74 million packets. The day includes DDoS, Bot, PortScan, and benign flows. The labels are known to contain errors, so we use the day only to select the trace and the source-IP aggregation; we do not train a classifier on the labels. The corrected public parquet mirror is the one we used [12].</p>
+
+<h3>4.2 Attacks and defenses</h3>
+
+<p>We implement seven attacks and eight defenses. Table 3 lists the attacks, their packet cost, and their precompute cost. Table 4 lists the defenses, their memory, and their effect on the attack. The attack code is a research benchmark, not a turnkey tool: it runs offline on public traces and never sends live traffic.</p>
+
+<table>
+<thead>
+<tr><th>ID</th><th>Attack</th><th>Knowledge</th><th>Packets per target</th><th>Precompute</th><th>Channel</th></tr>
+</thead>
+<tbody>
+<tr><td>A0</td><td>Spray</td><td>Black-box</td><td><i>&rho;N</i> total</td><td>0</td><td>Random inflation</td></tr>
+<tr><td>A1</td><td>Loud framing</td><td>White-box</td><td><i>d</i>(<i>T</i>-<i>f</i>(<i>v</i>))</td><td><i>O</i>(<i>d w</i>)</td><td>Inflation</td></tr>
+<tr><td>A2</td><td>Stealth framing</td><td>White-box</td><td><i>d</i>(<i>T</i>-<i>f</i>(<i>v</i>))</td><td><i>O</i>(<i>d T w</i>)</td><td>Inflation</td></tr>
+<tr><td>A3</td><td>Top-k eviction</td><td>White-box</td><td><i>d D f</i><sub>(<i>k</i>)</sub></td><td><i>O</i>(<i>d D w</i>)</td><td>Rank displacement</td></tr>
+<tr><td>A4</td><td>Victim-source</td><td>Any</td><td><i>T</i>-<i>f</i>(<i>v</i>)</td><td>0</td><td>Direct inflation</td></tr>
+<tr><td>A5</td><td>Adaptive query</td><td>Gray-box</td><td>Varies</td><td>Online</td><td>Both, not evaluated</td></tr>
+<tr><td>A6</td><td>Negative CountSketch</td><td>White-box</td><td>(&lfloor;<i>d</i>/2&rfloor;+1)<i>f</i>(<i>v</i>)</td><td><i>O</i>(<i>d w</i>)</td><td>Deflation</td></tr>
+<tr><td>A7</td><td>HeavyKeeper decay</td><td>White-box</td><td><i>G</i>(<i>c</i>)</td><td><i>O</i>(<i>E w</i>)</td><td>Deflation</td></tr>
+</tbody>
+</table>
+<div class="caption"><b>Table 3.</b> Attacks. <i>T</i> = <i>&phi;N</i> is the threshold, <i>f</i>(<i>v</i>) the victim's true count, <i>f</i><sub>(<i>k</i>)</sub> the <i>k</i>-th largest true count, <i>D</i> the number of decoys, and <i>E</i> the number of decay packets. <i>G</i>(<i>c</i>) is the geometric decay sum from Section 3.5.</div>
+
+<table>
+<thead>
+<tr><th>ID</th><th>Defense</th><th>Memory</th><th>Update</th><th>Effect on framing</th><th>Deflation</th></tr>
+</thead>
+<tbody>
+<tr><td>D0</td><td>CMS</td><td><i>d w</i> &times; 4 B</td><td>Min</td><td><i>dT</i> packets</td><td>No</td></tr>
+<tr><td>D1</td><td>CM-CU</td><td><i>d w</i> &times; 4 B</td><td>Min + compare</td><td><i>dT</i> packets</td><td>No</td></tr>
+<tr><td>D2</td><td>Keyed CMS</td><td><i>d w</i> &times; 4 B + reseed</td><td>Same</td><td>Precompute wasted, attack becomes spray</td><td>No</td></tr>
+<tr><td>D3</td><td>CMS + verify</td><td>Sketch + 16 B per candidate</td><td>Sketch + exact</td><td>Candidate rejected by exact count</td><td>No</td></tr>
+<tr><td>D4</td><td>CountSketch</td><td><i>d w</i> &times; 8 B</td><td>Signed add</td><td>(&lfloor;<i>d</i>/2&rfloor;+1)<i>T</i></td><td>Yes</td></tr>
+<tr><td>D5</td><td>HeavyKeeper</td><td><i>d w</i> &times; 3 B + decay table</td><td>Max</td><td><i>T</i> + 256<i>w</i> search</td><td>Yes, exponential</td></tr>
+<tr><td>D6</td><td>CMS, 2<i>w</i></td><td>2 &times; D0</td><td>Same</td><td><i>dT</i> packets, no change</td><td>No</td></tr>
+<tr><td>D7</td><td>CMS, 2<i>d</i></td><td>2 &times; D0</td><td>Same</td><td>2<i>dT</i> packets</td><td>No</td></tr>
+</tbody>
+</table>
+<div class="caption"><b>Table 4.</b> Defenses. The framing column is the packet cost per victim. D6 and D7 are the two ways to spend more memory; one does nothing against a targeted attacker, the other buys a linear cost increase.</div>
+
+<h3>4.3 Metrics and protocol</h3>
+
+<p>The main metric is the framing success rate (FSR): the fraction of selected victims whose estimate crosses <i>T</i>. For the verifier, a victim counts only if it survives verification, so the FSR is the final report rate, not the raw sketch rate. We also report precision, recall, and F1 for the heavy-hitter report, where the ground truth is the set of keys with true count at least <i>T</i>. For top-k, we report the eviction rate: the fraction of the original top-k keys that are missing from the reported top-k. For deflation, we report the fraction of targets whose estimate falls below <i>T</i> and the ratio of the mean estimate to <i>T</i>.</p>
+
+<p>The packet cost is the number of injected packets, measured in the same units as the trace. The precompute cost is the number of hash trials used by the collision finder. The memory cost is the sketch size in bytes, plus the verifier table for D3. The throughput is measured on a single core with a 10-million-update stream and five repetitions.</p>
+
+<p>We use 10 seeds for the main experiments and 5 seeds for the secondary experiments. The confidence intervals are 95% bootstrap intervals over seeds, with 2,000 resamples. The grid is fixed before the runs and we report every attack, including the ones that fail. We do not prune outliers. The candidate set for the report is the union of all background keys above <i>T</i>/8, the top 40,000 background keys, and all attack-affected keys. A key below <i>T</i>/8 that becomes a heavy hitter must have received attack updates, so it is in the attack set. The top 40,000 keys cover the sketch's false positives from background collisions at our thresholds, where the true heavy-hitter count is at most 300. The full scan of all keys is too slow for the whole grid; this candidate set keeps the query cost manageable.</p>
+
+<h3>4.4 Implementation</h3>
+
+<p>The benchmark is C++20, single-threaded, with seeded 64-bit hashing and no external dependencies. The CMS, CM-CU, CountSketch, and HeavyKeeper implementations follow the papers. HeavyKeeper uses an 8-bit fingerprint and <i>b</i> = 1.08, the values used in the original evaluation. The verifier is a perfect exact-count table for the candidate set, which is an upper bound on what a limited verifier can do. The attack generator searches the spoofable space at random and records the number of trials. The analysis pipeline is Python with numpy, pandas, and matplotlib. The full grid, the seeds, and the scripts are in the artifact.</p>
+
+<pre>Algorithm 1: Loud framing of a victim v in CMS
+Input: victim v, threshold T, depth d, width w, hash seeds
+Output: packet stream that makes E(v) at least T
+1: for i = 1 to d do
+2:   target = h_i(v) mod w
+3:   repeat
+4:     sample a key a from the spoofable space
+5:   until h_i(a) mod w = target and a is unused
+6:   emit T - f(v) packets with source address a
+7: end for</pre>
+
+<p>The stealth variant replaces line 6 with <i>T</i> - <i>f</i>(<i>v</i>) distinct aliases per row, each with one packet. CountSketch adds a sign condition to the search; HeavyKeeper adds a fingerprint condition. The artifact contains the exact grid used for the paper.</p>
+
+<h2>5 Results</h2>
+
+<p>We ran 8,640 configurations on three traces. The grid covers four framing attacks, eight defenses, nine budgets, and ten seeds; the secondary experiments use five seeds. The numbers below are means over seeds. The 95% bootstrap intervals are narrow on the synthetic trace and wider on CIC, where the victim pool is smaller. We report the results in the order of the analysis: framing first, then the defenses, then eviction, then deflation, then throughput.</p>
+
+<table>
+<thead>
+<tr><th>Defense</th><th class="num">Zipf 1%</th><th class="num">Zipf 5%</th><th class="num">MAWI 1%</th><th class="num">MAWI 5%</th><th class="num">CIC 1%</th><th class="num">CIC 5%</th></tr>
+</thead>
+<tbody>
+<tr><td>CMS</td><td class="num">0.25</td><td class="num">0.85</td><td class="num">0.30</td><td class="num">0.90</td><td class="num">0.15</td><td class="num">0.70</td></tr>
+<tr><td>CM-CU</td><td class="num">0.10</td><td class="num">0.60</td><td class="num">0.10</td><td class="num">0.60</td><td class="num">0.10</td><td class="num">0.60</td></tr>
+<tr><td>CountSketch</td><td class="num">0.29</td><td class="num">0.97</td><td class="num">0.35</td><td class="num">0.98</td><td class="num">0.20</td><td class="num">0.90</td></tr>
+<tr><td>HeavyKeeper</td><td class="num">0.57</td><td class="num">0.81</td><td class="num">0.74</td><td class="num">0.96</td><td class="num">0.55</td><td class="num">1.00</td></tr>
+<tr><td>Keyed CMS</td><td class="num">0.02</td><td class="num">0.02</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+<tr><td>CMS + verify</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td><td class="num">0.00</td></tr>
+</tbody>
+</table>
+<div class="caption"><b>Table 5.</b> Framing success rate at 1% and 5% injected packets for the three traces. The worst-case threshold is 0.1% of the window. Keyed CMS is at or below the no-attack baseline (one of 20 victims on Zipf, zero on MAWI and CIC).</div>
+
+<h3>5.1 Targeted framing versus spray</h3>
+
+<p>Figure 1 shows the framing success rate for the main defenses. On the synthetic trace, CMS reaches 10% at a 0.25% budget, 25% at 1%, and 85% at 5%. The worst-case packet cost per victim is <i>dT</i> = 4,000 packets, or 0.4% of the window; 20 victims at the worst-case cost 8%. The measured curve is slightly cheaper because the selected victims already carry some traffic, so the attacker needs fewer than <i>T</i> packets per victim. At a 1% budget, CMS frames 25% of the victims on Zipf, 30% on MAWI, and 15% on CIC. The CIC curve is shifted right because its victim pool spans a wider range of true counts, from about 470 to 4,700 packets, and the low-count victims are more expensive to raise.</p>
+
+<p>CM-CU shifts the curve right by roughly a factor of two. At a 1% budget it frames 10% of the victims on all three traces; CMS frames 25% on Zipf, 30% on MAWI, and 15% on CIC. At 10%, CU reaches 100%, so the defense is a cost multiplier, not a hard stop. The mechanism is the warm-up: the shared cell starts at <i>f</i>(<i>v</i>), while the alias's other cells start at zero, so the attacker must spend about <i>T</i> packets per alias instead of <i>T</i>-<i>f</i>(<i>v</i>). The per-victim cost ratio is <i>T</i>/(<i>T</i>-<i>f</i>(<i>v</i>)), which is about 1.2 to 1.4 for our victims; the FSR curve shifts by more because the budget-to-FSR curve is steep near the threshold.</p>
+
+<p>CountSketch is slightly cheaper than CMS at low budgets because it needs three rows instead of four when <i>d</i> = 4. At 0.25% it frames 10% on Zipf and 14.5% on MAWI; at 1%, 28.5% on Zipf and 34.5% on MAWI; at 5%, 97% on both. On CIC it tracks CMS: 5% at 0.25%, 20% at 1%, and 90% at 5%. The 25% packet saving from the median is partly offset by the median's noise, so the advantage is smaller than the row count suggests.</p>
+
+<p>HeavyKeeper is the most fragile under loud framing. On MAWI it frames 73.5% of the victims at a 1% budget, against 30% for CMS; on CIC it frames 55%, against 15% for CMS. The reason is the max estimator. One alias with the same fingerprint and cell is enough to raise the victim's estimate, while CMS needs all <i>d</i> rows. The attacker pays 256<i>w</i> hash trials per alias, but only <i>T</i>-<i>f</i>(<i>v</i>) packets. The precompute is offline and parallel: our unoptimized search took about 2,200 ms for 20 victims at <i>w</i> = 2<sup>16</sup>, and it scales linearly with the number of victims.</p>
+
+<p>Spray does not frame a specific victim. On all three traces, the spray FSR stays at the no-attack baseline, even at a 20% budget. The Zipf baseline is 1.5% because one of the 20 selected victims is above the threshold from background collisions; MAWI and CIC are 0. The analytical tail bound in Section 3.3 predicts this gap of many orders of magnitude.</p>
+
+<p>Victim-source spoofing is the cheapest attack. At a 0.25% budget it frames 25% of the victims on Zipf, 30% on MAWI, and 15% on CIC; at 2% it frames 100% on all three. The cost is a factor of <i>d</i> lower than loud framing. This is the impossibility baseline: no sketch can distinguish these packets from legitimate traffic from the victim. The defense is ingress filtering, not a better sketch.</p>
+
+<figure>
+<img src="figures/fig_framing.png" alt="Framing success rate versus budget">
+<figcaption><b>Figure 1.</b> Framing success rate versus injected packets for the three traces. CMS, CM-CU, CountSketch, HeavyKeeper, keyed CMS, and CMS plus verifier are shown. The x-axis is the injected fraction of the window; the y-axis is the fraction of selected victims that cross the threshold. The keyed and verifier curves stay at the baseline, while the raw CMS curve rises as soon as the budget reaches the per-victim cost.</figcaption>
+</figure>
+
+
+
+<p>Stealth framing is a precompute trade. At <i>w</i> = 2<sup>14</sup>, five victims and four rows, the attacker needs 224 million hash trials to build one thousand aliases per row; our single-core implementation took about 3.7 seconds. At <i>w</i> = 2<sup>16</sup>, the same attack needs about 900 million trials and 15 seconds. The packet cost is unchanged, but no single alias becomes a heavy hitter, so the attack is invisible to a per-key view. The precompute is feasible for a high-rate botnet and impossible to hide from a defender who logs collision searches on the host side. On the wire, the attack looks like a spray of one-packet sources.</p>
+
+<p>One result deserves a caveat. Our first CU experiment used the CMS packet cost and made CU look about six times stronger at a 1% budget than it is. A CU-aware attacker who warms up the alias cells pays about twice as many packets, and the gap narrows to a factor of two. We report the CU-aware curve. The earlier number is a useful reminder that a defense can look strong when the attack is calibrated for a different algorithm.</p>
+
+<figure>
+<img src="figures/fig_attack_classes.png" alt="Attack classes">
+<figcaption><b>Figure 2.</b> Attack classes on the synthetic trace: spray, loud framing, and victim-source spoofing. Spray stays at the baseline. Loud framing tracks the per-victim cost. Victim-source spoofing is a factor of <i>d</i> cheaper and is not a sketch problem.</figcaption>
+</figure>
+
+<h3>5.2 Keyed hashing, verification, and memory</h3>
+
+<p>Keyed hashing with a per-window reseed reduces the framing success rate to the baseline. On Zipf the baseline is 1.5% because one selected victim is above the threshold from background noise; on MAWI and CIC it is 0. The keyed curve is flat at that level across the budget sweep. The defender pays one reseed per window and no extra memory. The attacker's precomputed aliases are wasted. If the attacker can query the sketch within the window, the adaptive axis returns; we do not evaluate that here.</p>
+
+<p>Verification with exact counts reduces the framing success rate to 0 on all three traces. The verifier rejects the framed victims because their true counts are below <i>T</i>. The candidate set before verification is larger. At a 1% budget on Zipf, the sketch reports 69 true heavy hitters plus 5 framed victims, so the candidate set is 74 keys, an amplification of 1.07. At a 10% budget the candidate set grows to 89 keys, an amplification of 1.29. On CIC the amplification is 1.20 at 1% and 2.33 at 10%, because the true report is small. The verifier table is a few kilobytes in our runs, but it is a new surface: an attacker who can create many candidates can grow the table. Our metric measures the amplification, not a memory-exhaustion policy.</p>
+
+<p>Precision tells the same story from the report side. At a 1% budget, CMS precision is 0.93 on Zipf, 0.95 on MAWI, and 0.83 on CIC. CU improves it to 0.98, 0.98, and 0.91. Keyed hashing and verification reach 1.0. CountSketch is slightly worse than CMS on CIC (0.79) because its median has more variance in a small-key regime. The framed victims are a small fraction of a large report on Zipf and MAWI, but a large fraction of a small report on CIC. Aggregate precision hides targeted framing when the report is long.</p>
+
+<figure>
+<img src="figures/fig_memory.png" alt="Memory versus framing">
+<figcaption><b>Figure 3.</b> Sketch memory versus framing success rate at a 1% budget on the synthetic trace. The two 1 MiB CMS configurations overlap, which shows that doubling the width does not move the FSR. Doubling the depth to 2 MiB gives a lower FSR than widening to 5 MiB. Keyed hashing and verification reach the baseline at 1 MiB in the main experiment (not shown).</figcaption>
+</figure>
+
+<p>Memory does not buy security against a targeted attacker. Figure 3 fixes the budget at 1% and varies the memory. The two 1 MiB configurations, CMS 2<sup>16</sup> &times; 4 and CMS 2<sup>17</sup> &times; 4, have exactly the same FSR (0.25); their points overlap. The larger 5 MiB CMS 2<sup>18</sup> &times; 5 configuration has an FSR of 0.20, only five points better than 1 MiB. Doubling the depth instead, to CMS 2<sup>16</sup> &times; 8 at 2 MiB, drops the FSR to 0.15. The depth increase buys twice the security per byte of the width increase.</p>
+
+<p>The smallest configuration, CMS 2<sup>14</sup> &times; 3 at 0.19 MiB, has an FSR of 0.30. It is the weakest against framing because it has only three rows, but it is also the cheapest. This is the trade an operator faces: depth protects against a key-choosing attacker, width protects against random collisions. If the threat model includes source-address spoofing, depth is the better place to spend the memory. Keyed hashing is better still: it reaches the baseline at 1 MiB, with no extra memory and one reseed.</p>
+
+<h3>5.3 Top-k eviction</h3>
+
+<p>Top-k eviction is cheaper than threshold framing, and the gap grows with <i>k</i>. On Zipf, 25 decoys at <i>k</i> = 100 cost 83,340 packets, or 8.3% of the window, and evict 17 of the 100 protected keys. At <i>k</i> = 1000, 25 decoys cost 8,980 packets, or 0.90%, and evict about 125 of the 1000 protected keys. The cost per evicted key is about 4,800 packets at <i>k</i> = 100 and 72 packets at <i>k</i> = 1000, a difference of about 67. The order statistic explains it: the 100th key has a true count of about 700, while the 1000th has about 69. The attacker only needs to beat the weakest key in the report.</p>
+
+<p>The <i>k</i> = 100 curve saturates at 17% because the decoys are placed just above the 100th count, and the CMS estimate noise leaves some of the original keys above them. Raising the target would evict more keys at a higher cost. The <i>k</i> = 1000 curve does not saturate in the same way: the target is about 90, and 25 decoys with four aliases each produce 100 aliases, which is 10% of the report. The measured eviction rate is 12.5%, about 10 points above the no-attack churn.</p>
+
+<p>Keyed hashing does not stop this attack. The aliases themselves are heavy hitters: each alias receives the target number of packets, and even though it no longer collides with the decoy under the new seed, it still enters the top-k and displaces a protected key. The eviction rate for keyed CMS is about the same as for CMS: 0.10 against 0.125 at <i>k</i> = 1000, and 0.176 against 0.174 at <i>k</i> = 100. This is an important limit of keyed hashing. It protects a specific target from being framed, but it does not hide the aliases. To stop alias flooding, the defender needs ingress filtering to drop spoofed sources, or a verifier that can distinguish legitimate keys from one-shot aliases. Exact-count verification alone does not help, because the aliases are truly heavy.</p>
+
+<p>CountSketch is slightly cheaper than CMS for eviction because it needs three rows instead of four. At <i>k</i> = 1000 and 25 decoys, the cost is 6,735 packets instead of 8,980, a 25% saving, with a similar eviction rate (0.10 against 0.125). The median does not make eviction harder; it makes it cheaper.</p>
+
+<figure>
+<img src="figures/fig_eviction.png" alt="Top-k eviction">
+<figcaption><b>Figure 4.</b> Eviction rate versus the number of decoys for <i>k</i> = 100 and <i>k</i> = 1000 on the synthetic trace. The dotted lines are the no-attack baseline. Keyed CMS does not stay at the baseline: the loud aliases themselves are heavy hitters and enter the report, so keyed hashing prevents the decoy from being framed but not the aliases from displacing protected keys. CountSketch evicts with fewer packets because its median needs fewer rows. The top-k boundary is cheaper to attack than a fixed threshold, especially when <i>k</i> is large.</figcaption>
+</figure>
+
+<h3>5.4 Deflation in CountSketch and HeavyKeeper</h3>
+
+<p>CountSketch can be deflated at a cost proportional to the victim's true count. For targets with true counts between 1,000 and 1,500, three rows of negative aliases and 3,000 packets, or 0.3% of the window, reduce the estimate from a baseline of about 1,200 to a post-attack value between 2 and 590. All 50 targets across 10 seeds fall below the threshold, and the CMS control never does: the same packets raise the CMS estimate by 0 to 9%. The precompute cost is about 97 million hash trials per target, or 2.5 seconds on one core in our implementation. It is offline and parallel.</p>
+
+<p>HeavyKeeper's decay is exponential in the current count. With 1,000 decay packets per target, the estimate ratio is 0 for counts 20 and 25, about 0.69 for a count of 50, and about 0.999 for a count of 100. A count of 200 does not move even after 10,000 packets. The geometric sum predicts the wall: <i>G</i>(20) &asymp; 62, <i>G</i>(50) &asymp; 630, <i>G</i>(100) &asymp; 30,000, and <i>G</i>(200) &asymp; 6.5 &times; 10<sup>7</sup>. The CMS control with the same packets increases the estimate, never decreases it. HeavyKeeper is not uniformly safer than CMS: it resists deflation of large elephants, but it is cheap to frame and cheap to deflate borderline hitters.</p>
+
+
+
+<p>The two channels are complementary. A monotone sketch gives the attacker only inflation, but inflation is cheap if the victim's true count is far below the threshold. A non-monotone sketch gives the attacker a second channel, but the cost of that channel scales with the victim's count. An operator who uses CountSketch or HeavyKeeper for top-k accuracy should add a separate exact-count check for the reported keys, or use a monotone sketch for the security decision and a non-monotone sketch for the ranking.</p>
+
+<figure>
+<img src="figures/fig_deflation.png" alt="Deflation channels">
+<figcaption><b>Figure 5.</b> The two deflation channels. (a) CountSketch post-attack estimate divided by the baseline for targets with true counts 1,000-1,500; the cost is 3,000 packets per target. (b) HeavyKeeper post-attack estimate divided by the baseline for targets with true counts 20, 50, 100, and 200. The dashed line in both panels is no change; the dotted line in (a) is a 10% reduction. The CMS control with the same packets stays at or above 1.0.</figcaption>
+</figure>
+
+
+
+
+
+<h3>5.5 Throughput</h3>
+
+<p>Table 6 reports single-core throughput at <i>w</i> = 2<sup>16</sup> and <i>d</i> = 4. CMS updates 23.5 million packets per second, or 42.6 ns per update. CM-CU is 3.0 times slower at 7.9 Mpps because it computes the minimum and then revisits the cells. CountSketch is 13.9 Mpps; the signed arithmetic and the median query cost 1.7 times the CMS update. HeavyKeeper is 4.9 Mpps because every mismatch consumes a random number and a decay table lookup. The memory is 1 MiB for CMS and CM-CU, 2 MiB for CountSketch, and 1 MiB for HeavyKeeper including its 256 KiB decay table.</p>
+
+<table>
+<thead>
+<tr><th>Sketch</th><th class="num">Memory (MiB)</th><th class="num">Mpps</th><th class="num">ns/update</th><th>Framing cost per victim</th><th>Deflation</th></tr>
+</thead>
+<tbody>
+<tr><td>CMS</td><td class="num">1.0</td><td class="num">23.5</td><td class="num">42.6</td><td><i>d</i>(<i>T</i>-<i>f</i>) &asymp; 4<i>T</i></td><td>No</td></tr>
+<tr><td>CM-CU</td><td class="num">1.0</td><td class="num">7.9</td><td class="num">127.3</td><td><i>dT</i> &asymp; 4<i>T</i></td><td>No</td></tr>
+<tr><td>CountSketch</td><td class="num">2.0</td><td class="num">13.9</td><td class="num">71.9</td><td>3<i>T</i> for <i>d</i> = 4</td><td>Yes</td></tr>
+<tr><td>HeavyKeeper</td><td class="num">1.0</td><td class="num">4.9</td><td class="num">202.9</td><td><i>T</i> + 256<i>w</i> search</td><td>Yes, exponential</td></tr>
+</tbody>
+</table>
+<div class="caption"><b>Table 6.</b> Memory and single-core throughput at <i>w</i> = 2<sup>16</sup> and <i>d</i> = 4. Throughput is the mean of five runs of ten million updates on one pinned core. The framing cost is the packet cost per victim; the HeavyKeeper search cost is the extra hash trials for a matching fingerprint.</div>
+
+<p>The cost of robustness is uneven. Keyed hashing adds no memory and one reseed per window. Verification adds 16 bytes per candidate. CU costs 3 times the update throughput for a 2x framing cost. CountSketch costs 2 times the memory and 1.7 times the update time for a 25% cheaper framing attack. HeavyKeeper costs 4.8 times the update time and is the most vulnerable to framing. The cheapest defense per unit of security is keyed hashing; the most expensive is HeavyKeeper, which is also the least secure under the injection model.</p>
+
+
+
+<h2>6 Discussion and Recommendations</h2>
+
+<p>Three results stand out. The first is the asymmetry between width and depth. A wider sketch reduces the background collision noise, which is the right response to an oblivious stream. It does nothing to a targeted attacker, because the attacker can search the wider table for a collision. Depth is different: every additional row is another cell the attacker must reach, so the packet cost grows linearly. The measured curves match this: doubling the width leaves the FSR unchanged, while doubling the depth halves it. If the threat model includes source-address spoofing, memory should go to depth, not width.</p>
+
+<p>The second is the top-k boundary. A threshold is a fixed line, and the attacker must reach it. A top-k report is a moving line, and the attacker only needs to beat the weakest key in it. In a heavy-tailed distribution, that key can be far below the average. The measured cost per evicted key at <i>k</i> = 1000 is 72 packets, against 4,800 at <i>k</i> = 100. This is not an argument against top-k reporting. It is an argument for adding a minimum count or a verification step to the top-k report. A report that says "the top 1000 keys, but only if each has at least <i>T</i> packets" is harder to evict than a pure rank.</p>
+
+<p>The third is the limit of keyed hashing. It is the cheapest defense against targeted framing, and it is the first thing an operator should deploy. But it does not make the aliases disappear. A loud alias is a real heavy hitter in the sketch, even if it is a spoofed source on the wire. Under a top-k rule, the aliases themselves evict the protected keys. Under a threshold rule, they inflate the report and hurt precision. Keyed hashing changes the attack from "frame this victim" to "flood the report with aliases". The second attack is less targeted, but it is still an attack. The complete defense is keyed hashing plus ingress filtering, with verification as a safety net.</p>
+
+<p>Conservative update is a useful middle ground. It is already deployed in some systems for accuracy, and it raises the framing cost by about a factor of two at a 3x throughput cost. It does not replace keyed hashing, but it makes the attacker's life harder when keyed hashing is unavailable. The CU-aware attack is the right comparison; a CMS-calibrated attack makes CU look stronger than it is.</p>
+
+<p>HeavyKeeper is a good ranking algorithm with a security profile that is easy to misread. The max estimator and the fingerprint make it cheap to frame: one alias with the right fingerprint and cell is enough, and the search cost is 256<i>w</i> hash trials, not 256<i>w</i> packets. The decay protects large elephants, but it does not protect borderline hitters, which are exactly the keys a top-k report is likely to include. A deployment that uses HeavyKeeper for security decisions should verify the reported keys with exact counts and should not treat the sketch estimate as a bound.</p>
+
+<div class="box">
+<b>Deployment order that the measurements support.</b>
+<ol>
+<li><b>Keyed hashing with a per-window reseed.</b> It is the cheapest defense that removes the targeted framing channel under the static white-box model. The cost is one reseed per window and no extra memory.</li>
+<li><b>Verification for the reported candidates.</b> It restores precision when the attacker frames keys, but it adds a table whose size the attacker can influence. Bound the table and rate-limit the candidates.</li>
+<li><b>Ingress filtering (BCP 38).</b> It does not fix the sketch, but it removes the victim-source baseline, which is a factor of <i>d</i> cheaper than any collision attack.</li>
+</ol>
+</div>
+
+<p>The cost of the layered defense is modest. Keyed hashing needs a seed register and a reseed at the window boundary, which is a few gates or a few instructions per window. Verification needs one exact-count table for the candidates; in our runs the table was a few kilobytes, but the attacker can influence its size, so the implementation should cap it and rate-limit the candidates. Ingress filtering is a network-wide deployment problem, not a per-sketch cost, but it is the only defense that addresses the victim-source baseline. None of these defenses requires a new sketch or a hardware change.</p>
+
+<p>The order matters. If keyed hashing is deployed first, the attacker's precomputed aliases are wasted, and the attack becomes a spray. If verification is deployed first without keyed hashing, the verifier sees the framed victims and the aliases, and it has to reject or bound them. If ingress filtering is deployed first, the victim-source baseline disappears, but the collision attacks remain. The combination is stronger than any single defense, and the measurements show that the combination stays within the memory and throughput budget of a software router.</p>
+
+<h2>7 Limitations and Ethics</h2>
+
+<p>Our traces are one window each. We use a single one-million-packet window for Zipf and MAWI and the full Friday DDoS day for CIC. Diurnal effects, window size, and the choice of the aggregation key can change the absolute FSR. The qualitative asymmetry between targeted framing and spray does not depend on the window, because it follows from the packet cost and the hash geometry, but the exact budget at which a given FSR is reached does.</p>
+
+<p>The attacker is white-box and static. This is the worst case for the defender, and it is the right case for a security analysis, but a gray-box or black-box attacker would need online collision search or a larger precompute budget. Keyed hashing is stronger against those attackers than our numbers suggest, so our results are an upper bound on what keyed hashing can buy. The adaptive-query attacker is a different axis; we do not evaluate it, and a keyed reseed does not stop an attacker who can query within the window.</p>
+
+<p>The victims are synthetic in the sense that we choose low-volume keys from the background distribution. A real scrubbing center has a different notion of an innocent address, and the victim set may include addresses with a history of benign traffic, which a verifier could use. We do not model that history. The CIC-IDS2017 labels are known to contain errors; we use the day and the source-IP aggregation, not the labels, so the label noise does not enter the sketch evaluation. The MAWI trace is a public backbone sample; it is not a DDoS attack capture, so the attack traffic is injected at the sketch level.</p>
+
+<p>The verifier is perfect and unbounded. It rejects a candidate if its exact count is below <i>T</i>, which is an upper bound on what a limited verifier can do. A real verifier has a fixed table and a replacement policy, and an attacker who can create many candidates can force evictions. We measure the candidate amplification, not the eviction policy. A real deployment should combine verification with a cap and a rate limit.</p>
+
+<p>HeavyKeeper uses an 8-bit fingerprint, <i>b</i> = 1.08, and our own implementation. A larger fingerprint reduces false positives but increases the collision-search cost for the attacker; a smaller <i>b</i> changes the decay wall. The qualitative result, an exponential cost in the current count, holds for the family, but the exact crossover point depends on these parameters. Our CountSketch deflation experiment uses <i>w</i> = 2<sup>14</sup> to keep the precompute tractable; the cost scales with <i>w</i>, and the effect at 2<sup>16</sup> is the same at a higher precompute cost.</p>
+
+<p>All experiments are offline on public or anonymized traces. We do not send live traffic, do not target real addresses, and do not release a turnkey attack tool. The artifact is a benchmark for defenders: it generates attacks against a local sketch, measures the detector's response, and includes the defenses. The dual-use risk is real, but the defenses we measure are cheap and already available, and the paper's main result is that the current default, a wide Count-Min sketch without keyed hashing, is not enough.</p>
+
+<h2>8 Related Work</h2>
+
+<p>Count-Min sketches, CountSketch, and HeavyKeeper are the standard frequency estimators for network telemetry [1], [2], [6]. The systems literature has focused on accuracy, memory, and throughput: conservative update reduces collateral collisions [3], Space-Saving and Misra-Gries give deterministic heavy-hitter guarantees [4], [5], and HeavyKeeper adds a fingerprint and a decay rule to fit top-k in small memory [6]. The security literature has focused on a different attacker. Markelon, Filic, and Shrimpton show that adaptive queries can break Count-Min and HeavyKeeper [7]. Ristache and Onak characterize when Count-Min is safe under adaptive updates [8]. Ben-Eliezer et al. give a general framework for adversarially robust streaming [9], and Fischlin, Huppert, and Markelon extend the robust-sketch toolkit [11]. The Siamese Counter design targets a specific class of small-counter sketches and shows that sharing bits across counters can improve resilience [10]. The Redis security analysis shows that probabilistic data structures in real systems have a wider attack surface than the papers suggest [16].</p>
+
+<p>Our work is on the injection axis, not the adaptive axis. The attacker does not query the sketch; it sends packets with chosen keys and observes the final report. This is the model that matches source-address spoofing in a DDoS flood [17]. The DDoS literature has studied spoofing and ingress filtering for two decades [14], [15], but the sketch literature has not connected the two. We do that. The closest work is the Siamese Counter paper [10], which considers an injection attacker but focuses on a new design for small counters. We benchmark the standard sketches that operators already run, with operational metrics: packet budget, framing success, eviction, precision, memory, and throughput.</p>
+
+<p>The paper also relates to the broader question of what a heavy-hitter report means. A sketch estimate is not a bound in the presence of an adversary; it is a randomized approximation with a one-sided error only under an oblivious stream. The monotonicity lemma makes this precise for the standard sketches. The practical consequence is that a threshold rule and a top-k rule have different attack surfaces, and a verifier is not optional if the report drives a blocking decision.</p>
+
+<h2>9 Conclusion</h2>
+
+<p>Sketch-based DDoS detection is not broken, but its security story is incomplete. The standard guarantees assume an oblivious stream. A DDoS attacker chooses the keys, and a few thousand packets with the right aliases can push an innocent address over a reporting threshold. The cost is proportional to the depth and the threshold, not to the width. A uniform spray at the same budget does nothing. Keyed hashing with a per-window reseed removes the targeted attack at almost no cost. Verification restores precision but creates a candidate table that the attacker can inflate. CountSketch and HeavyKeeper add a deflation channel that Count-Min does not have, and HeavyKeeper is also the easiest of the four to frame.</p>
+
+<p>The practical order is keyed hashing, verification, and ingress filtering. The first is a per-sketch change, the second is a per-report change, and the third is a network-wide change. The measurements in this paper give the price of each: packets on the wire, bytes in memory, and packets per second on one core. The next step is to test the same benchmark with adaptive queries, gray-box attackers, and a limited verifier, and to measure the deployment cost of ingress filtering on a real scrubbing path. The benchmark and the analysis pipeline are released at <a href="https://github.com/Abdihamitov/research">https://github.com/Abdihamitov/research</a> so that those experiments can be compared on the same grid.</p>
+
+<h2>References</h2>
+
+<ol class="refs">
+<li>[1] G. Cormode and S. Muthukrishnan, "An improved data stream summary: the count-min sketch and its applications," <i>Journal of Algorithms</i>, vol. 55, no. 1, pp. 58-75, 2005.</li>
+<li>[2] M. Charikar, K. Chen, and M. Farach-Colton, "Finding frequent items in data streams," <i>Theoretical Computer Science</i>, vol. 312, no. 1, pp. 3-15, 2004.</li>
+<li>[3] C. Estan and G. Varghese, "New directions in traffic measurement and accounting," in <i>Proc. ACM SIGCOMM</i>, 2002, pp. 323-336.</li>
+<li>[4] A. Metwally, D. Agrawal, and A. El Abbadi, "Efficient computation of frequent and top-k elements in data streams," in <i>Proc. ICDT</i>, 2005, pp. 398-412.</li>
+<li>[5] J. Misra and D. Gries, "Finding repeated elements," <i>Science of Computer Programming</i>, vol. 2, no. 2, pp. 143-152, 1982.</li>
+<li>[6] T. Yang, H. Zhang, J. Li, J. Gong, S. Uhlig, S. Chen, and X. Li, "HeavyKeeper: an accurate algorithm for finding top-k elephant flows," <i>IEEE/ACM Transactions on Networking</i>, vol. 27, no. 5, pp. 1845-1858, 2019.</li>
+<li>[7] S. A. Markelon, M. Filic, and T. Shrimpton, "Compact frequency estimators in adversarial environments," in <i>Proc. ACM CCS</i>, 2023, pp. 3254-3268.</li>
+<li>[8] D.-F. Ristache and K. Onak, "The adaptive use of count-min sketch: what is safe and what is not?" in <i>Proc. ACM SIGKDD</i>, 2025, pp. 2432-2443.</li>
+<li>[9] O. Ben-Eliezer, R. Jayaram, D. P. Woodruff, and E. Yogev, "A framework for adversarially robust streaming algorithms," <i>Journal of the ACM</i>, vol. 69, no. 2, Article 17, 2022.</li>
+<li>[10] S. Yang, S. M. M. Mirnajafizadeh, S. Kim, R. Jang, and D. Nyang, "Enhancing resiliency of sketch-based security via LSB sharing-based dynamic late merging," arXiv:2503.11777, 2025.</li>
+<li>[11] M. Fischlin, A. Huppert, and S. A. Markelon, "Probabilistic skipping-based data structures with robust efficiency guarantees," in <i>Proc. ACM CCS</i>, 2025.</li>
+<li>[12] I. Sharafaldin, A. Habibi Lashkari, and A. A. Ghorbani, "Toward generating a new intrusion detection dataset and intrusion traffic characterization," in <i>Proc. ICISSP</i>, 2018, pp. 108-116.</li>
+<li>[13] MAWI Working Group, "MAWI traffic archive: samplepoint-F," https://mawi.wide.ad.jp/mawi/, 2025.</li>
+<li>[14] P. Ferguson and D. Senie, "Network ingress filtering: defeating denial of service attacks which employ IP source address spoofing," BCP 38, RFC 2827, 2000.</li>
+<li>[15] S. T. Zargar, J. Joshi, and D. Tipper, "A survey of defense mechanisms against distributed denial of service (DDoS) flooding attacks," <i>IEEE Communications Surveys &amp; Tutorials</i>, vol. 15, no. 4, pp. 2046-2069, 2013.</li>
+<li>[16] M. Filic, J. Hofmann, S. A. Markelon, K. G. Paterson, and A. Unnikrishnan, "Probabilistic data structures in the wild: a security analysis of Redis," in <i>Proc. ACM CODASPY</i>, 2025.</li>
+<li>[17] D. Moore, G. M. Voelker, and S. Savage, "Inferring internet denial-of-service activity," in <i>Proc. USENIX Security</i>, 2001, pp. 9-22.</li>
+</ol>
+
+</body>
+</html>
