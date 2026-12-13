@@ -1,8 +1,8 @@
 # Sketch Robustness Benchmark
 
-Repository: https://github.com/Abdihamitov/research
+Repository: https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter
 
-Clone: `git clone https://github.com/Abdihamitov/research.git`
+Clone: `git clone https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter.git`
 
 A reproducible C++20 benchmark for poisoning attacks on sketch-based DDoS detection.
 

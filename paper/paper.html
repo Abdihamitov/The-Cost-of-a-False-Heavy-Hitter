@@ -30,7 +30,7 @@
 
 <hr class="rule">
 <div class="date">December 2026</div>
-<div class="repo">Code and data: <a href="https://github.com/Abdihamitov/research">https://github.com/Abdihamitov/research</a></div>
+<div class="repo">Code and data: <a href="https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter">https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter</a></div>
 
 <div class="abstract">
 <b>Abstract.</b>
@@ -437,7 +437,7 @@ Output: packet stream that makes E(v) at least T
 
 <p>Sketch-based DDoS detection is not broken, but its security story is incomplete. The standard guarantees assume an oblivious stream. A DDoS attacker chooses the keys, and a few thousand packets with the right aliases can push an innocent address over a reporting threshold. The cost is proportional to the depth and the threshold, not to the width. A uniform spray at the same budget does nothing. Keyed hashing with a per-window reseed removes the targeted attack at almost no cost. Verification restores precision but creates a candidate table that the attacker can inflate. CountSketch and HeavyKeeper add a deflation channel that Count-Min does not have, and HeavyKeeper is also the easiest of the four to frame.</p>
 
-<p>The practical order is keyed hashing, verification, and ingress filtering. The first is a per-sketch change, the second is a per-report change, and the third is a network-wide change. The measurements in this paper give the price of each: packets on the wire, bytes in memory, and packets per second on one core. The next step is to test the same benchmark with adaptive queries, gray-box attackers, and a limited verifier, and to measure the deployment cost of ingress filtering on a real scrubbing path. The benchmark and the analysis pipeline are released at <a href="https://github.com/Abdihamitov/research">https://github.com/Abdihamitov/research</a> so that those experiments can be compared on the same grid.</p>
+<p>The practical order is keyed hashing, verification, and ingress filtering. The first is a per-sketch change, the second is a per-report change, and the third is a network-wide change. The measurements in this paper give the price of each: packets on the wire, bytes in memory, and packets per second on one core. The next step is to test the same benchmark with adaptive queries, gray-box attackers, and a limited verifier, and to measure the deployment cost of ingress filtering on a real scrubbing path. The benchmark and the analysis pipeline are released at <a href="https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter">https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter</a> so that those experiments can be compared on the same grid.</p>
 
 <h2>References</h2>
 

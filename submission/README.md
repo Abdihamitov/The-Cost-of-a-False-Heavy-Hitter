@@ -1,8 +1,8 @@
 # Framing the Innocent
 
-Repository: https://github.com/Abdihamitov/research
+Repository: https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter
 
-Clone: `git clone https://github.com/Abdihamitov/research.git`
+Clone: `git clone https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter.git`
 
 A Budget-Resolved Benchmark of Sketch Poisoning in DDoS Detection
 

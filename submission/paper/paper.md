@@ -396,7 +396,9 @@ I thank Rustamova Dinara Kosheevna for supervising this work, for insisting on a
 
 ## Appendix A. Artifact and Reproduction
 
-The artifact is a self-contained C++20 repository. The repository is at https://github.com/Abdihamitov/research. It has no external dependencies beyond the standard library. The layout is:
+The artifact is a self-contained C++20 repository. It has no external dependencies beyond the standard library.
+
+The repository is at https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter. The layout is:
 
 !CODE
 sketch-robust-bench/

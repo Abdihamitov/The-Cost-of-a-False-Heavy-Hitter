@@ -1,8 +1,8 @@
 # The Cost of a False Heavy Hitter
 
-Repository: https://github.com/Abdihamitov/research
+Repository: https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter
 
-Clone: `git clone https://github.com/Abdihamitov/research.git`
+Clone: `git clone https://github.com/Abdihamitov/The-Cost-of-a-False-Heavy-Hitter.git`
 
 Targeted framing attacks on sketch-based DDoS detection, with a reproducible benchmark of attack budgets, detection quality, and defense costs.
 
