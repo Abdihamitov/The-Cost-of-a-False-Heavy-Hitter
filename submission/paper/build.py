@@ -611,6 +611,14 @@ run = p.add_run(meta.get("DATE", ""))
 run.font.name = BODY_FONT
 run.font.size = Pt(10.5)
 
+p = doc.add_paragraph()
+p.paragraph_format.space_before = Pt(8)
+p.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
+run = p.add_run("Code and data: https://github.com/Abdihamitov/research")
+run.font.name = BODY_FONT
+run.font.size = Pt(9.5)
+run.font.color.rgb = RGBColor(0x1a, 0x3d, 0x6d)
+
 in_refs = False
 in_code = False
 code_lines = []
