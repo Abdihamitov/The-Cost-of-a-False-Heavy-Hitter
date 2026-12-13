@@ -2,6 +2,8 @@
 
 Repository: https://github.com/Abdihamitov/research
 
+Clone: `git clone https://github.com/Abdihamitov/research.git`
+
 A reproducible C++20 benchmark for poisoning attacks on sketch-based DDoS detection.
 
 The benchmark implements Count-Min Sketch, conservative update, CountSketch, and HeavyKeeper, and compares them with keyed hashing, exact verification, an 8x-memory CMS, and exact counting. It runs four attack families at nine injection budgets over sixteen seeds and writes one CSV row per run.

@@ -2,6 +2,8 @@
 
 Repository: https://github.com/Abdihamitov/research
 
+Clone: `git clone https://github.com/Abdihamitov/research.git`
+
 Research work by Abdikhamitov Adel, supervised by Rustamova Dinara Kosheevna.
 
 The final paper is `Framing_the_Innocent.pdf` (20 pages, A4). The editable version is `Framing_the_Innocent.docx`.

@@ -2,6 +2,8 @@
 
 Repository: https://github.com/Abdihamitov/research
 
+Clone: `git clone https://github.com/Abdihamitov/research.git`
+
 Targeted framing attacks on sketch-based DDoS detection, with a reproducible benchmark of attack budgets, detection quality, and defense costs.
 
 The paper is in [paper/paper.pdf](paper/paper.pdf). The source is [paper/paper.html](paper/paper.html), rendered with WeasyPrint.

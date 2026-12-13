@@ -2,6 +2,8 @@
 
 Repository: https://github.com/Abdihamitov/research
 
+Clone: `git clone https://github.com/Abdihamitov/research.git`
+
 A Budget-Resolved Benchmark of Sketch Poisoning in DDoS Detection
 
 Research work by Abdikhamitov Adel
